@@ -337,11 +337,16 @@ paired block bootstrap (weeks) against "tomorrow = today".
 | DL (Darts, PyTorch) | TiDE | 11.14 | 30.41 | noise [−1.2, +4.1] |
 | transfer learning | Chronos-Bolt zero-shot (adapter) | 10.68 | 26.51 | better [−4.6, −0.8] |
 | **new data** | **LightGBM + context + day-ahead weather FORECAST** | n/a (archive starts 2024) | **17.70** | **−40%** [−13.5, −9.7] |
+| own model | LightGBM + context + OUR weather forecast (a LightGBM per weather variable, measured data only, upwind sites) | 9.90 | 24.00 | better [−6.9, −3.8]; vs no weather forecast: noise [−1.0, +0.5] |
 | upper bound | + tomorrow's REAL weather (oracle, not usable) | 7.37 | 17.35 | −41% |
 
 - The old repo's best on the 2020 window was 10.90 (`results/tune.json`); LightGBM with the context series: 10.01.
 - **The weather forecast is the lever**: −6.6 $/MWh against LightGBM without it, interval [−8.0, −5.3], and almost all of
   the oracle's gain. Price follows demand and wind, and both follow tomorrow's weather.
+- **Our own weather forecast** (measured data only, `own_weather()` in `forecast.py`) beats "tomorrow's weather = today's" by
+  20-25% but is 3-5x less accurate than the official forecast (max temperature error 2.5 °C vs 0.7 °C; western-Victoria wind
+  5.3 vs 1.4 km/h), and adds nothing measurable to the price (−0.3, noise). The weather forecast only helps when it is good:
+  physics models on global observations beat one city's history.
 - The context series help (with vs without: 24.29 vs 25.71); predicting the *change* from today or the level gives the
   same here; our Keras / PyTorch adapters work as well as LightGBM; Chronos beats "tomorrow = today" with no training on
   this data; TiDE needs more data or tuning.

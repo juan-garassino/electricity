@@ -82,8 +82,31 @@ def models(name: str):
         "Chronos-Bolt zero-shot (adapter), level": (lambda: SKLearnModel(model=ChronosRegressor(context=256), lags=256, output_chunk_length=1), "level", False, False, False),
         "LightGBM, change + tomorrow's real weather (oracle)": (lambda: SKLearnModel(model=lgbm(), **tab), "change", True, "oracle", 30),
         "LightGBM, change + day-ahead weather FORECAST": (lambda: SKLearnModel(model=lgbm(), **tab), "change", True, "forecast", 30),
+        "LightGBM, change + OUR weather forecast (measured data only)": (lambda: SKLearnModel(model=lgbm(), **tab), "change", True, "own", 30),
     }
     return table if name == "all" else {k: v for k, v in table.items() if k in name}
+
+
+def own_weather(df: pd.DataFrame, start: pd.Timestamp, end: pd.Timestamp, every: int = 30) -> pd.DataFrame:
+    """Our own tomorrow-weather model, from measured weather only (no one else's forecast). One LightGBM per variable:
+    inputs = every weather series up to yesterday (lags 1, 2, 3, 7; Melbourne and the upwind wind-farm sites, since weather
+    moves west to east) + season. Walk-forward: refit every `every` days on everything before. Before `start` the observed
+    weather is kept (the price model trains on it: "perfect prognosis"); from `start` on, our forecast replaces it."""
+    from lightgbm import LGBMRegressor
+    W = df[WEATHER].interpolate(limit_direction="both")
+    X = pd.concat([W.shift(k).add_suffix(f"_lag{k}") for k in (1, 2, 3, 7)], axis=1)
+    doy = df.index.dayofyear.to_numpy()
+    X["doy_sin"], X["doy_cos"] = np.sin(2 * np.pi * doy / 365.25), np.cos(2 * np.pi * doy / 365.25)
+    out = W.copy()
+    days = df.loc[start:end].index
+    for i in range(0, len(days), every):
+        chunk = days[i:i + every]
+        fit = X.index[(X.index < chunk[0])][7:]
+        for col in WEATHER:
+            m = LGBMRegressor(n_estimators=300, learning_rate=0.05, num_leaves=15, random_state=SEED, verbose=-1, n_jobs=4)
+            m.fit(X.loc[fit], W.loc[fit, col])
+            out.loc[chunk, col] = m.predict(X.loc[chunk])
+    return out
 
 
 def block_ci(y, a, b, block=7, n=2000) -> list[float]:
@@ -135,9 +158,22 @@ def main() -> None:
         orc = orc_s.transform(TimeSeries.from_dataframe(oracle_df[:end]))
         fcs = orc_s.transform(TimeSeries.from_dataframe(fc_df[:end]))
         fc_ok = bool(have[start:end].all())
+        own = None
+        if any(v[3] == "own" for v in table.values()):
+            ow = own_weather(df, start, end)
+            obs = df.loc[start:end, WEATHER]
+            own_skill = {c: {"mae_ours": float((ow.loc[start:end, c] - obs[c]).abs().mean()),
+                                            "mae_persistence": float((df[c].shift(1).loc[start:end] - obs[c]).abs().mean()),
+                                            **({"mae_official": float((fc.loc[start:end, c] - obs[c]).abs().mean())} if fc_ok else {})}
+                                        for c in WEATHER}
+            own_df = oracle_df.copy()
+            own_df[WEATHER] = ow[WEATHER].to_numpy()
+            own = orc_s.transform(TimeSeries.from_dataframe(own_df[:end]))
         y_true = df.loc[start:end, TARGET].to_numpy()
         yesterday = df[TARGET].shift(1).loc[start:end].to_numpy()
         res = report.setdefault(wname, {"from": str(start.date()), "to": str(end.date()), "days": int(len(y_true)), "models": {}, "preds": {}})
+        if own is not None:
+            res["own_weather_skill"] = own_skill
         for name, (make, target, use_past, use_fut, retrain) in table.items():
             t0 = time.perf_counter()
             series = (level if target == "level" else change)[:end]
@@ -151,6 +187,8 @@ def main() -> None:
                 kw["future_covariates"] = orc
             elif use_fut == "forecast":
                 kw["future_covariates"] = fcs
+            elif use_fut == "own":
+                kw["future_covariates"] = own
             elif use_fut:
                 kw["future_covariates"] = fut
             model = make()
