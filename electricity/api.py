@@ -8,7 +8,7 @@ import uvicorn
 
 # Resolve model path relative to this file (works locally + Cloud Run)
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-MODEL_PATH = os.getenv("MODEL_PATH", os.path.join(BASE_DIR, "rnn_model.keras"))
+MODEL_PATH = os.getenv("MODEL_PATH", os.path.join(BASE_DIR, "..", "results", "rnn_model.keras"))
 
 # Load model once at startup
 model = tf.keras.models.load_model(MODEL_PATH)

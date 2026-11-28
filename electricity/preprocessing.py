@@ -35,6 +35,11 @@ class Sanitize(BaseEstimator, TransformerMixin):
         df[self.date_col] = pd.to_datetime(df[self.date_col], errors="coerce")
         df = df.dropna(subset=[self.date_col]).sort_values(self.date_col).set_index(self.date_col)
 
+        # Fill the few missing weather readings from the day before (never from the future). Dropping those
+        # rows later would leave holes, and shift() would then jump over a day.
+        weather = [c for c in ("rainfall", "solar_exposure") if c in df.columns]
+        df[weather] = df[weather].ffill()
+
         # Handle leaky columns
         if not self.keep_leaky:
             df = df.drop(columns=[c for c in self.leaky_cols if c in df.columns], errors="ignore")
@@ -187,9 +192,9 @@ class CleanFinite(BaseEstimator, TransformerMixin):
         
         if not self.drop_na and self.fill_method:
             if self.fill_method == "forward":
-                df = df.fillna(method="ffill")
+                df = df.ffill()
             elif self.fill_method == "backward":
-                df = df.fillna(method="bfill")
+                df = df.bfill()
             elif self.fill_method == "zero":
                 df = df.fillna(0)
         elif self.drop_na:

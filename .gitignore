@@ -1,0 +1,4 @@
+data/aemo/
+.venv/
+__pycache__/
+results/*.log

@@ -1,0 +1,24 @@
+[project]
+name = "electricity"
+version = "0.1.0"
+description = "Next-day electricity price forecasting"
+requires-python = ">=3.11,<3.14"
+dependencies = ["fastapi>=0.115", "uvicorn>=0.30", "python-multipart>=0.0.9", "numpy>=1.26", "tensorflow-cpu>=2.20"]
+
+[project.optional-dependencies]
+train = ["pandas>=2.2", "scikit-learn>=1.6", "lightgbm>=4.5", "matplotlib>=3.9", "seaborn>=0.13"]
+# next-day forecasting with context series: Darts (sklearn + PyTorch models behind one interface), new data sources
+forecast = ["pandas>=2.2,<3", "pyarrow>=17", "scikit-learn>=1.6", "lightgbm>=4.5", "u8darts[torch]>=0.38", "torch>=2.6",
+            "holidays>=0.60", "requests>=2.32", "matplotlib>=3.9", "chronos-forecasting>=1.5"]
+
+[tool.uv]
+package = false
+constraint-dependencies = ["fonttools<4.69"]  # 4.69.0 only has Python 3.11 wheels and no source
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
+
+[tool.uv.sources]
+torch = { index = "pytorch-cpu" }

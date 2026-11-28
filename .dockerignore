@@ -1,0 +1,7 @@
+.venv
+.git
+notebooks
+raw_data
+data
+quick_experiment
+boilerplates

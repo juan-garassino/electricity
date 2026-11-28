@@ -267,3 +267,83 @@ The system automatically provides comprehensive model comparison:
 - Monitor for overfitting with early stopping
 - Compare AIC scores for model selection
 - Validate predictions on held-out periods
+
+## Tuned run (November 2026)
+
+```bash
+uv sync --extra train
+uv run --extra train python -m electricity.tune            # about 2 min
+uv run uvicorn electricity.api:app                         # the API, with results/rnn_model.keras
+docker build -t electricity . && docker run --rm -p 8080:8080 electricity
+```
+
+Next-day price, test = the last 207 days (2020-03-13 to 2020-10-05), scored once. Numbers in `results/tune.json`.
+
+| | MAE | RMSE |
+|---|---|---|
+| Naive: today's price | 11.76 | 16.82 |
+| Naive: mean of 7 days | 12.60 | 18.63 |
+| Naive: same weekday last week | 17.68 | 24.18 |
+| Ridge | 28.33 | 32.18 |
+| LightGBM, features as before | 12.60 | 17.28 |
+| **LightGBM, fixed features** | **10.90** | **15.24** |
+| Standard network, features as before | 14.36 | 18.92 |
+| Standard network, fixed features | 15.76 | 20.91 |
+
+- The fixed features help LightGBM: MAE difference, 95% interval -2.87 to -0.32 (blocks of one week).
+- Against "today's price" it is **not clear yet**: -1.53 to +0.06. Neither network beats it.
+- The test days are calm (no price above the 99th percentile of the training days, 194.70). The cross-validation MAE inside the training days
+  is about 31, so nothing here says the model can predict spikes.
+- A shuffled target gives MAE 23.72.
+
+Changed: today's price and the next day's calendar are features · sequences end on the day before the target (they were one
+day off) · missing weather is filled from the day before instead of dropping rows, which made "next day" skip days · the API
+finds its model · Docker builds (uv; it needed a missing `requirements.txt`) · `fillna(method=...)` replaced.
+
+## Next-day forecasting with context series (Darts + scikit-learn adapters, November 2026)
+
+Everything goes through **Darts**: it turns the price series and its covariates into a table (lags of the price, lags of
+the context series, the calendar of the target day) and accepts **any scikit-learn regressor**. Our own low-level
+adapters in `electricity/adapters.py` (`BaseEstimator` + `RegressorMixin`, no skorch / scikeras) put a **Keras**
+network, a **PyTorch** network and a pretrained time-series transformer (**Chronos-Bolt**) behind the same `fit(X, y)` /
+`predict(X)` as linear regression and LightGBM.
+
+```bash
+uv sync --extra forecast
+uv run python -m electricity.sources            # new data: AEMO 2015 → today, 5 regions + weather + holidays (~15 min)
+uv run python -m electricity.forecast_weather   # the weather FORECAST issued the day before (Open-Meteo archive, 2024 →)
+uv run python -m electricity.forecast           # the whole ladder, walk-forward, both test windows → results/forecast.json
+```
+
+**New data** (`data/daily.parquet`, 4,322 days, 2015-01-01 → 2026-10-31, twice the Kaggle file): VIC price and demand
+rebuilt from AEMO's public 5/30-min files (checked against the Kaggle file on 2,106 shared days: price correlation 0.997,
+demand 0.99995), plus **context series**: NSW / SA / QLD / TAS prices, Melbourne weather, wind at 100 m in western
+Victoria and South Australia (wind farms), public holidays; and the day-ahead **weather forecast** archive.
+
+**How it is scored**: at the end of day t-1, forecast the average price of day t. `historical_forecasts(forecast_horizon=1)`
+walks through every test day, refitting every 30-90 days on everything before. Past covariates are known up to
+yesterday; future covariates only hold what is known in advance (calendar, holidays, the weather forecast). Intervals:
+paired block bootstrap (weeks) against "tomorrow = today".
+
+| step | model | MAE 2020 window (207 d) | MAE last 12 months (365 d) | vs "tomorrow = today", last 12 m [95%] |
+|---|---|---|---|---|
+| baseline | tomorrow = today | 11.23 | 29.33 | |
+| baseline | same day last week | 17.05 | 44.07 | worse |
+| ML | linear (lags + context) | 15.31 | 26.97 | noise [−4.8, +0.5] |
+| ML | LightGBM, no context | 10.45 | 25.71 | better [−5.4, −2.2] |
+| ML | **LightGBM + context**, target = change | **10.01** | **24.29** | **better [−6.6, −3.7]** |
+| DL (our adapter) | PyTorch MLP | 10.18 | 24.58 | better [−5.9, −3.3] |
+| DL (our adapter) | Keras MLP | 10.64 | 25.09 | better [−5.4, −2.9] |
+| DL (Darts, PyTorch) | TiDE | 11.14 | 30.41 | noise [−1.2, +4.1] |
+| transfer learning | Chronos-Bolt zero-shot (adapter) | 10.68 | 26.51 | better [−4.6, −0.8] |
+| **new data** | **LightGBM + context + day-ahead weather FORECAST** | n/a (archive starts 2024) | **17.70** | **−40%** [−13.5, −9.7] |
+| upper bound | + tomorrow's REAL weather (oracle, not usable) | 7.37 | 17.35 | −41% |
+
+- The old repo's best on the 2020 window was 10.90 (`results/tune.json`); LightGBM with the context series: 10.01.
+- **The weather forecast is the lever**: −6.6 $/MWh against LightGBM without it, interval [−8.0, −5.3], and almost all of
+  the oracle's gain. Price follows demand and wind, and both follow tomorrow's weather.
+- The context series help (with vs without: 24.29 vs 25.71); predicting the *change* from today or the level gives the
+  same here; our Keras / PyTorch adapters work as well as LightGBM; Chronos beats "tomorrow = today" with no training on
+  this data; TiDE needs more data or tuning.
+- Why `electricity/darts.py` scored badly: it forecasts 250 days in one go instead of the next day, and passes lags of the
+  price as *future* covariates (they leak). Kept for reference; `electricity/forecast.py` replaces it.

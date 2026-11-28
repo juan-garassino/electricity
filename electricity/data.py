@@ -111,9 +111,14 @@ class SupervisedDataset:
         
         y_combined.columns = target_names
         
-        # Prepare features (exclude target columns and specified exclusions)
-        all_exclude_cols = available_target_cols + [self.config.date_col] + self.config.exclude_cols
+        # Prepare features. Today's price stays in: the target is the price at t + horizon, so it is known.
+        all_exclude_cols = [self.config.date_col] + self.config.exclude_cols
         X = df.drop(columns=[col for col in all_exclude_cols if col in df.columns], errors="ignore")
+
+        # The calendar of the day we predict is known in advance
+        for col in ("holiday", "school_day", "dayofweek"):
+            if col in df.columns:
+                X[f"{col}_t+{self.config.horizon}"] = df[col].shift(-self.config.horizon)
         
         # Combine and drop rows with missing targets
         supervised = pd.concat([X, y_combined], axis=1).dropna()
@@ -160,9 +165,11 @@ class SupervisedDataset:
         X_sequences = []
         y_sequences = []
         
-        for i in range(seq_len, len(X_array)):
-            X_sequences.append(X_array[i-seq_len:i])  # Look back seq_len steps
-            y_sequences.append(y[i])  # Current target
+        # Row i already pairs the features of day i with the target of day i + horizon,
+        # so a sequence must end on day i, not on day i - 1.
+        for i in range(seq_len - 1, len(X_array)):
+            X_sequences.append(X_array[i - seq_len + 1:i + 1])
+            y_sequences.append(y[i])
         
         X_sequences = np.array(X_sequences)
         y_sequences = np.array(y_sequences)

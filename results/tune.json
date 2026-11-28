@@ -1,0 +1,92 @@
+{
+  "days": {
+    "all": 2075,
+    "fit": 1868,
+    "test": 207,
+    "test_from": "2020-03-13",
+    "test_to": "2020-10-05"
+  },
+  "added_features": [
+    "RRP",
+    "holiday_t+1",
+    "school_day_t+1",
+    "dayofweek_t+1"
+  ],
+  "params": {
+    "reg_lambda": 0,
+    "objective": "l1",
+    "num_leaves": 4,
+    "n_estimators": 150,
+    "min_child_samples": 10,
+    "learning_rate": 0.1,
+    "colsample_bytree": 1.0
+  },
+  "cv_mae": 30.75335587089696,
+  "cv_mae_old_features": 32.9755593698779,
+  "search_seconds": 65.97455079999781,
+  "fit_seconds": 0.08935820600163424,
+  "peak_ram_gb": 0.765655517578125,
+  "spike_above": 194.69580114126572,
+  "spike_days_in_test": 0,
+  "test": {
+    "naive: today's price": {
+      "mae": 11.764953355973843,
+      "mae_without_spikes": 11.764953355973843,
+      "rmse": 16.81591745028482
+    },
+    "naive: same weekday last week": {
+      "mae": 17.676954774767307,
+      "mae_without_spikes": 17.676954774767307,
+      "rmse": 24.180268835594077
+    },
+    "naive: mean of 7 days": {
+      "mae": 12.596708578077209,
+      "mae_without_spikes": 12.596708578077209,
+      "rmse": 18.625021281231756
+    },
+    "ridge": {
+      "mae": 28.330969408644506,
+      "mae_without_spikes": 28.330969408644506,
+      "rmse": 32.18425664678115
+    },
+    "LightGBM, old features": {
+      "mae": 12.599026849012922,
+      "mae_without_spikes": 12.599026849012922,
+      "rmse": 17.28493397282372
+    },
+    "LightGBM, fixed features": {
+      "mae": 10.896130719830463,
+      "mae_without_spikes": 10.896130719830463,
+      "rmse": 15.239311017364061
+    },
+    "standard network, old features": {
+      "mae": 14.363816016697848,
+      "mae_without_spikes": 14.363816016697848,
+      "rmse": 18.917325581542425
+    },
+    "standard network, fixed features": {
+      "mae": 15.759464827253593,
+      "mae_without_spikes": 15.759464827253593,
+      "rmse": 20.91162198275208
+    }
+  },
+  "mae_diff_vs_naive_ci95": {
+    "naive: today's price": [
+      -1.5332312260066938,
+      0.05867089475880389
+    ],
+    "naive: same weekday last week": [
+      -9.445486403514932,
+      -4.0015876494976
+    ],
+    "naive: mean of 7 days": [
+      -3.518116853055408,
+      0.15448298680574146
+    ]
+  },
+  "mae_diff_vs_old_features_ci95": [
+    -2.8690694822194818,
+    -0.32242313638347814
+  ],
+  "shuffled_target_mae": 23.716193583220715
+}

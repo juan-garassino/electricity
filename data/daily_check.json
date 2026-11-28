@@ -1,0 +1,12 @@
+{
+ "days": 4322,
+ "from": "2015-01-01",
+ "to": "2026-10-31",
+ "missing_days_filled": 0,
+ "overlap_days": 2106,
+ "rrp_corr": 0.9966445913035603,
+ "rrp_mae": 3.936359039741777,
+ "demand_corr": 0.9999462533300637,
+ "max_temp_corr": 0.977365095824866,
+ "holiday_agreement": 0.9990503323836657
+}
