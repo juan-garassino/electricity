@@ -1,0 +1,29 @@
+[project]
+name = "electricity"
+version = "0.2.0"
+description = "Energy price forecasting reference project: walk-forward backtests, probabilistic forecasts and a battery-arbitrage environment"
+requires-python = ">=3.11"
+dependencies = [
+    "numpy>=1.26",
+    "pandas>=2.2",
+    "scikit-learn>=1.4",
+    "scipy>=1.11",
+]
+
+[project.optional-dependencies]
+# The original neural-network pipeline (model.py, main.py, api.py)
+nn = ["tensorflow>=2.16", "matplotlib>=3.8", "fastapi", "uvicorn", "python-multipart"]
+# Battery environment and RL agents
+rl = ["gymnasium>=0.29", "stable-baselines3>=2.3"]
+dev = ["pytest>=8.0"]
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["electricity*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = ["slow: trains a model for a few seconds"]
