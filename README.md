@@ -6,6 +6,67 @@ A complete machine learning pipeline for energy price forecasting with multiple 
 
 This system provides an end-to-end solution for predicting energy prices using advanced feature engineering, multiple model architectures, and flexible target configurations. It's designed to handle both single-target and multi-target predictions with various neural network approaches.
 
+## Quick start
+
+```bash
+uv venv && uv pip install -e ".[rl,dev]"     # add ",nn" for the TensorFlow pipeline below
+pytest                                        # 15 tests, including a mini PPO training run
+python -m electricity.backtest                # walk-forward backtest on the daily data
+python -m electricity.aemo                    # download half-hourly AEMO data (2015-2020, Victoria)
+python -m electricity.battery.train           # train PPO on the battery, compare with baselines
+```
+
+On a busy machine set `OMP_NUM_THREADS=1`: the gradient-boosting fits stall badly when cores are oversubscribed.
+
+## Walk-forward backtest (`backtest.py`, `features.py`)
+
+The daily data is replayed in order. Every 30 days each model is refitted on everything before that date and scored on the next 30 days, for horizons of 1 to 7 days. Features use only what is known on the day the forecast is made, plus the calendar of the target day; a test checks this by tampering with future values.
+
+Models: `naive` (today's price), `seasonal_naive` (same weekday last week), `ridge`, and `gbm` (scikit-learn histogram gradient boosting). Prices are passed through `asinh` before fitting, so spikes and negative prices do not dominate.
+
+Results on `raw_data/complete_dataset.csv` (first 3 years for the initial fit, about 1,000 test days per horizon):
+
+| Horizon (days) | Seasonal naive MAE | Ridge MAE | GBM MAE | Ridge skill | GBM skill |
+|---|---|---|---|---|---|
+| 1 | 46.17 | 25.47 | 25.87 | 0.45 | 0.44 |
+| 3 | 46.08 | 30.03 | 30.46 | 0.35 | 0.34 |
+| 7 | 46.11 | 31.48 | 32.26 | 0.32 | 0.30 |
+
+MAE is in $/MWh. Skill is 1 minus the model's MAE over seasonal naive's: 0 means no better. A plain ridge regression is as good as gradient boosting here, which is the yardstick the neural networks below have to beat. They have not yet been run through this backtest.
+
+Forecast intervals come from quantile gradient boosting widened by split-conformal calibration on the last 180 training days. The 80% interval covered 78% to 80% of test days at every horizon, with a mean width of 48 $/MWh at one day and 65 $/MWh at seven.
+
+## Battery arbitrage (`battery/`)
+
+A forecast is only worth what you can do with it. `battery/` turns half-hourly prices into a decision problem: a 1 MW / 2 MWh battery with 92% charge and discharge efficiency and a $5/MWh wear cost chooses its power every half-hour.
+
+- `aemo.py` downloads public half-hourly price and demand from AEMO (the daily file is too coarse to trade on).
+- `battery/env.py` is the Gymnasium environment. The agent sees its state of charge, the time, the last day of settled prices and a day-ahead forecast. It never sees the price it is about to trade at.
+- `battery/forecast.py` is the day-ahead half-hourly forecaster (one gradient-boosted model, lead time as a feature).
+- `battery/baselines.py` holds the reference policies: the perfect-foresight optimum (a linear programme), a threshold rule, and MPC that re-plans every half-hour against the forecast.
+- `battery/train.py` trains PPO (Stable-Baselines3) and scores everything on the same weeks.
+
+Split: train on 2015 to 2018, pick the checkpoint on 2019, test on 2020. Training forecasts are cross-fitted so the agent never trains on in-sample forecasts. Mean profit per week over the 52 test weeks, each starting half full:
+
+| Policy | $ per week | Share of optimal |
+|---|---|---|
+| Perfect foresight (not achievable) | 1,914.67 | 100% |
+| PPO, 400,000 steps | 857.60 | 44.8% |
+| MPC on the forecast | 732.75 | 38.3% |
+| Threshold rule | 316.95 | 16.6% |
+| Idle | 0.00 | 0% |
+
+PPO beat forecast-driven MPC on the test year. Treat that as one result, not a law: it is one seed and one test year, and most of the money in this market sits in a few price spikes. Two things were needed to make PPO learn at all; without them it earned $68 per week:
+
+- reward shaping that credits stored energy at the recent median price (a potential, so the best policy is unchanged);
+- reward normalisation and clipping, because spikes make rewards span four orders of magnitude.
+
+`tests/test_battery.py::test_mini_training_learns_to_arbitrage` trains PPO for 12,000 steps on a synthetic daily cycle and checks it ends far above the untrained agent and above 60% of optimal.
+
+## Original neural-network pipeline
+
+The sections below describe the original TensorFlow pipeline (`preprocessing.py`, `data.py`, `model.py`, `main.py`). It evaluates on a single chronological split.
+
 ## System Components
 
 ### 1. Feature Engineering Pipeline (preprocessing.py)
